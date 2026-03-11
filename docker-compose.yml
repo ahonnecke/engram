@@ -18,10 +18,10 @@ services:
       # - ENGRAM_ALLOWED_IPS=127.0.0.1,192.168.1.0/24
       # Optional: restrict CORS origin (default: *)
       # - ENGRAM_CORS_ORIGIN=https://your-app.example.com
-      # Optional: LLM for fact extraction, auto-tagging, consolidation
-      # - LLM_URL=http://host.docker.internal:4100/v1/chat/completions
-      # - LLM_API_KEY=your-key
-      # - LLM_MODEL=claude-sonnet-4-20250514
+      - LLM_URL=https://api.anthropic.com/v1/messages
+      - LLM_API_KEY=${ANTHROPIC_API_KEY}
+      - LLM_MODEL=claude-haiku-4-5-20251001
+      - LLM_PROVIDER=anthropic
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4200/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
