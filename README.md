@@ -290,16 +290,19 @@ Add to `claude_desktop_config.json`:
 
 ### Available Tools
 
+All tools accept an optional `space` parameter to scope operations to an isolated memory space (e.g. `taxes`, `saas-project`). Omit to use the default space.
+
 | Tool | Description |
 |------|-------------|
-| `memory_store` | Store a new memory |
-| `memory_search` | Semantic + full-text search |
-| `memory_recall` | Agent-optimized contextual recall |
-| `memory_pack` | Token-budget-aware context packing |
-| `memory_forget` | Soft-delete a memory |
-| `memory_update` | Create a new version of a memory |
-| `memory_tags` | List all tags |
-| `memory_list` | List recent memories |
+| `engram_store` | Store a new memory |
+| `engram_search` | Semantic + full-text search |
+| `engram_recall` | Agent-optimized contextual recall |
+| `engram_pack` | Token-budget-aware context packing |
+| `engram_forget` | Soft-delete a memory |
+| `engram_update` | Create a new version of a memory |
+| `engram_tags` | List all tags |
+| `engram_entities` | Manage entities (people, orgs, devices, etc.) |
+| `engram_projects` | Manage projects and scoped search |
 
 ### Available Resources
 

@@ -25,8 +25,10 @@ const ENGRAM_KEY = process.env.ENGRAM_API_KEY || "";
 const headers: Record<string, string> = { "Content-Type": "application/json" };
 if (ENGRAM_KEY) headers["Authorization"] = `Bearer ${ENGRAM_KEY}`;
 
-async function api(path: string, opts?: RequestInit): Promise<any> {
-  const resp = await fetch(`${ENGRAM_URL}${path}`, { ...opts, headers: { ...headers, ...opts?.headers } });
+async function api(path: string, opts?: RequestInit, space?: string): Promise<any> {
+  const reqHeaders: Record<string, string> = { ...headers, ...opts?.headers as Record<string, string> };
+  if (space) reqHeaders["X-Space"] = space;
+  const resp = await fetch(`${ENGRAM_URL}${path}`, { ...opts, headers: reqHeaders });
   return resp.json();
 }
 
@@ -58,6 +60,7 @@ const tools = [
         importance: { type: "number", minimum: 1, maximum: 10, description: "Importance (1-10, default 5)" },
         tags: { type: "array", items: { type: "string" }, description: "Tags for categorization" },
         source: { type: "string", description: "Source identifier (e.g. agent name)" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: ["content"],
     },
@@ -71,6 +74,7 @@ const tools = [
         query: { type: "string", description: "Search query" },
         limit: { type: "number", description: "Max results (default 10)" },
         tag: { type: "string", description: "Filter by tag" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: ["query"],
     },
@@ -84,6 +88,7 @@ const tools = [
         context: { type: "string", description: "Current conversation context or topic" },
         limit: { type: "number", description: "Max memories (default 20)" },
         tags: { type: "array", items: { type: "string" }, description: "Boost memories with these tags" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: [],
     },
@@ -97,6 +102,7 @@ const tools = [
         context: { type: "string", description: "Context to search for" },
         tokens: { type: "number", description: "Token budget (default 4000)" },
         format: { type: "string", enum: ["text", "xml", "json"], description: "Output format" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: [],
     },
@@ -108,6 +114,7 @@ const tools = [
       type: "object",
       properties: {
         id: { type: "number", description: "Memory ID to forget" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: ["id"],
     },
@@ -121,6 +128,7 @@ const tools = [
         id: { type: "number", description: "Memory ID to update" },
         content: { type: "string", description: "New content" },
         importance: { type: "number", description: "New importance (1-10)" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: ["id", "content"],
     },
@@ -132,6 +140,7 @@ const tools = [
       type: "object",
       properties: {
         tag: { type: "string", description: "Search for memories with this tag (omit to list all tags)" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: [],
     },
@@ -152,6 +161,7 @@ const tools = [
         memory_id: { type: "number", description: "Memory ID to link/unlink" },
         target_id: { type: "number", description: "Target entity ID (for relate)" },
         relationship: { type: "string", description: "Relationship type (for relate, e.g. 'works_at', 'owns')" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: ["action"],
     },
@@ -169,6 +179,7 @@ const tools = [
         status: { type: "string", enum: ["active", "paused", "completed", "archived"], description: "Project status" },
         memory_id: { type: "number", description: "Memory ID to link/unlink" },
         query: { type: "string", description: "Search query (for scoped search)" },
+        space: { type: "string", description: "Memory space to scope this operation (e.g. 'taxes', 'saas-project')" },
       },
       required: ["action"],
     },
@@ -204,7 +215,7 @@ async function executeTool(name: string, args: any): Promise<string> {
           tags: args.tags,
           source: args.source || "mcp",
         }),
-      });
+      }, args.space);
       return `Stored memory #${result.id} (importance: ${result.importance}, linked: ${result.linked}, tags: [${(result.tags || []).join(", ")}])`;
     }
 
@@ -212,7 +223,7 @@ async function executeTool(name: string, args: any): Promise<string> {
       const result = await api("/search", {
         method: "POST",
         body: JSON.stringify({ query: args.query, limit: args.limit || 10, tag: args.tag }),
-      });
+      }, args.space);
       if (!result.results?.length) return "No results found.";
       return result.results.map((r: any) =>
         `[#${r.id}] (score: ${r.score.toFixed(3)}, ${r.category}) ${r.content}`
@@ -223,7 +234,7 @@ async function executeTool(name: string, args: any): Promise<string> {
       const result = await api("/recall", {
         method: "POST",
         body: JSON.stringify({ context: args.context || "", limit: args.limit || 20, tags: args.tags }),
-      });
+      }, args.space);
       if (!result.memories?.length) return "No memories to recall.";
       const b = result.breakdown;
       let text = result.memories.map((m: any) =>
@@ -241,12 +252,12 @@ async function executeTool(name: string, args: any): Promise<string> {
           tokens: args.tokens || 4000,
           format: args.format || "text",
         }),
-      });
+      }, args.space);
       return `${result.packed}\n\n---\n${result.memories_included} memories, ~${result.tokens_estimated} tokens (${result.utilization})`;
     }
 
     case "engram_forget": {
-      await api(`/memory/${args.id}/forget`, { method: "POST" });
+      await api(`/memory/${args.id}/forget`, { method: "POST" }, args.space);
       return `Memory #${args.id} forgotten.`;
     }
 
@@ -254,36 +265,37 @@ async function executeTool(name: string, args: any): Promise<string> {
       const result = await api(`/memory/${args.id}/update`, {
         method: "POST",
         body: JSON.stringify({ content: args.content, importance: args.importance }),
-      });
+      }, args.space);
       return `Memory #${args.id} updated → new version #${result.id || args.id}`;
     }
 
     case "engram_tags": {
       if (args.tag) {
-        const result = await api("/tags/search", { method: "POST", body: JSON.stringify({ tag: args.tag }) });
+        const result = await api("/tags/search", { method: "POST", body: JSON.stringify({ tag: args.tag }) }, args.space);
         if (!result.results?.length) return `No memories with tag "${args.tag}"`;
         return result.results.map((r: any) =>
           `[#${r.id}] [${(r.tags || []).join(", ")}] ${r.content.substring(0, 120)}`
         ).join("\n");
       } else {
-        const result = await api("/tags");
+        const result = await api("/tags", undefined, args.space);
         return `Tags: ${result.tags.join(", ")}`;
       }
     }
 
     case "engram_entities": {
+      const sp = args.space;
       switch (args.action) {
         case "create": {
           if (!args.name) throw new Error("name required for create");
           const result = await api("/entities", {
             method: "POST",
             body: JSON.stringify({ name: args.name, type: args.type || "generic", description: args.description, aka: args.aka }),
-          });
+          }, sp);
           return `Created entity #${result.id}: ${args.name} (${args.type || "generic"})`;
         }
         case "list": {
           const params = args.type ? `?type=${args.type}` : "";
-          const result = await api(`/entities${params}`);
+          const result = await api(`/entities${params}`, undefined, sp);
           if (!result.entities?.length) return "No entities found.";
           return result.entities.map((e: any) =>
             `#${e.id} [${e.type}] ${e.name}${e.aka ? ` (aka: ${e.aka})` : ""} — ${e.memory_count} memories`
@@ -291,7 +303,7 @@ async function executeTool(name: string, args: any): Promise<string> {
         }
         case "get": {
           if (!args.id) throw new Error("id required for get");
-          const e = await api(`/entities/${args.id}`);
+          const e = await api(`/entities/${args.id}`, undefined, sp);
           let text = `Entity #${e.id}: ${e.name} (${e.type})`;
           if (e.description) text += `\n  ${e.description}`;
           if (e.aka) text += `\n  AKA: ${e.aka}`;
@@ -307,18 +319,18 @@ async function executeTool(name: string, args: any): Promise<string> {
         }
         case "search": {
           if (!args.query) throw new Error("query required for search");
-          const result = await api(`/entities?q=${encodeURIComponent(args.query)}`);
+          const result = await api(`/entities?q=${encodeURIComponent(args.query)}`, undefined, sp);
           if (!result.entities?.length) return `No entities matching "${args.query}"`;
           return result.entities.map((e: any) => `#${e.id} [${e.type}] ${e.name} — ${e.memory_count} memories`).join("\n");
         }
         case "link": {
           if (!args.id || !args.memory_id) throw new Error("id and memory_id required for link");
-          await api(`/entities/${args.id}/memories/${args.memory_id}`, { method: "PUT" });
+          await api(`/entities/${args.id}/memories/${args.memory_id}`, { method: "PUT" }, sp);
           return `Linked memory #${args.memory_id} to entity #${args.id}`;
         }
         case "unlink": {
           if (!args.id || !args.memory_id) throw new Error("id and memory_id required for unlink");
-          await api(`/entities/${args.id}/memories/${args.memory_id}`, { method: "DELETE" });
+          await api(`/entities/${args.id}/memories/${args.memory_id}`, { method: "DELETE" }, sp);
           return `Unlinked memory #${args.memory_id} from entity #${args.id}`;
         }
         case "relate": {
@@ -326,7 +338,7 @@ async function executeTool(name: string, args: any): Promise<string> {
           await api(`/entities/${args.id}/relationships`, {
             method: "POST",
             body: JSON.stringify({ target_id: args.target_id, relationship: args.relationship }),
-          });
+          }, sp);
           return `Entity #${args.id} → ${args.relationship} → Entity #${args.target_id}`;
         }
         default: throw new Error(`Unknown entity action: ${args.action}`);
@@ -334,18 +346,19 @@ async function executeTool(name: string, args: any): Promise<string> {
     }
 
     case "engram_projects": {
+      const sp = args.space;
       switch (args.action) {
         case "create": {
           if (!args.name) throw new Error("name required for create");
           const result = await api("/projects", {
             method: "POST",
             body: JSON.stringify({ name: args.name, description: args.description, status: args.status || "active" }),
-          });
+          }, sp);
           return `Created project #${result.id}: ${args.name} (${result.status})`;
         }
         case "list": {
           const params = args.status ? `?status=${args.status}` : "";
-          const result = await api(`/projects${params}`);
+          const result = await api(`/projects${params}`, undefined, sp);
           if (!result.projects?.length) return "No projects found.";
           return result.projects.map((p: any) =>
             `#${p.id} [${p.status}] ${p.name} — ${p.memory_count} memories`
@@ -353,7 +366,7 @@ async function executeTool(name: string, args: any): Promise<string> {
         }
         case "get": {
           if (!args.id) throw new Error("id required for get");
-          const p = await api(`/projects/${args.id}`);
+          const p = await api(`/projects/${args.id}`, undefined, sp);
           let text = `Project #${p.id}: ${p.name} (${p.status})`;
           if (p.description) text += `\n  ${p.description}`;
           if (p.memories?.length) {
@@ -367,18 +380,18 @@ async function executeTool(name: string, args: any): Promise<string> {
           const result = await api(`/projects/${args.id}/search`, {
             method: "POST",
             body: JSON.stringify({ query: args.query }),
-          });
+          }, sp);
           if (!result.results?.length) return `No memories matching "${args.query}" in project #${args.id}`;
           return result.results.map((r: any) => `#${r.id} (${r.score.toFixed(3)}) ${r.content.substring(0, 120)}`).join("\n");
         }
         case "link": {
           if (!args.id || !args.memory_id) throw new Error("id and memory_id required for link");
-          await api(`/projects/${args.id}/memories/${args.memory_id}`, { method: "PUT" });
+          await api(`/projects/${args.id}/memories/${args.memory_id}`, { method: "PUT" }, sp);
           return `Linked memory #${args.memory_id} to project #${args.id}`;
         }
         case "unlink": {
           if (!args.id || !args.memory_id) throw new Error("id and memory_id required for unlink");
-          await api(`/projects/${args.id}/memories/${args.memory_id}`, { method: "DELETE" });
+          await api(`/projects/${args.id}/memories/${args.memory_id}`, { method: "DELETE" }, sp);
           return `Unlinked memory #${args.memory_id} from project #${args.id}`;
         }
         default: throw new Error(`Unknown project action: ${args.action}`);
@@ -479,45 +492,45 @@ async function main() {
   for await (const chunk of process.stdin) {
     buffer += decoder.decode(chunk, { stream: true });
 
-    // MCP uses Content-Length headers (LSP-style framing)
-    while (true) {
+    // Try NDJSON first (newline-delimited JSON — used by Claude Code and most MCP clients)
+    while (buffer.indexOf("\n") !== -1) {
       const headerEnd = buffer.indexOf("\r\n\r\n");
-      if (headerEnd === -1) break;
-
-      const headerSection = buffer.substring(0, headerEnd);
-      const contentLengthMatch = headerSection.match(/Content-Length: (\d+)/i);
-      if (!contentLengthMatch) {
-        // Try parsing as raw JSON (some clients don't use LSP framing)
-        const nlIdx = buffer.indexOf("\n");
-        if (nlIdx === -1) break;
-        const line = buffer.substring(0, nlIdx).trim();
-        buffer = buffer.substring(nlIdx + 1);
-        if (!line) continue;
-        try {
-          const req = JSON.parse(line) as MCPRequest;
-          const resp = await handleRequest(req);
-          if (req.id !== undefined) {
-            const respStr = JSON.stringify(resp);
-            process.stdout.write(`Content-Length: ${Buffer.byteLength(respStr)}\r\n\r\n${respStr}`);
+      if (headerEnd !== -1 && headerEnd < buffer.indexOf("\n")) {
+        // Content-Length framing (LSP-style)
+        const headerSection = buffer.substring(0, headerEnd);
+        const contentLengthMatch = headerSection.match(/Content-Length: (\d+)/i);
+        if (contentLengthMatch) {
+          const contentLength = Number(contentLengthMatch[1]);
+          const bodyStart = headerEnd + 4;
+          if (buffer.length < bodyStart + contentLength) break;
+          const body = buffer.substring(bodyStart, bodyStart + contentLength);
+          buffer = buffer.substring(bodyStart + contentLength);
+          try {
+            const req = JSON.parse(body) as MCPRequest;
+            const resp = await handleRequest(req);
+            if (req.id !== undefined) {
+              const respStr = JSON.stringify(resp);
+              process.stdout.write(respStr + "\n");
+            }
+          } catch (e: any) {
+            process.stderr.write(`Parse error: ${e.message}\n`);
           }
-        } catch {}
-        continue;
+          continue;
+        }
       }
 
-      const contentLength = Number(contentLengthMatch[1]);
-      const bodyStart = headerEnd + 4;
-
-      if (buffer.length < bodyStart + contentLength) break;
-
-      const body = buffer.substring(bodyStart, bodyStart + contentLength);
-      buffer = buffer.substring(bodyStart + contentLength);
-
+      // NDJSON: one JSON object per line
+      const nlIdx = buffer.indexOf("\n");
+      if (nlIdx === -1) break;
+      const line = buffer.substring(0, nlIdx).trim();
+      buffer = buffer.substring(nlIdx + 1);
+      if (!line) continue;
       try {
-        const req = JSON.parse(body) as MCPRequest;
+        const req = JSON.parse(line) as MCPRequest;
         const resp = await handleRequest(req);
         if (req.id !== undefined) {
           const respStr = JSON.stringify(resp);
-          process.stdout.write(`Content-Length: ${Buffer.byteLength(respStr)}\r\n\r\n${respStr}`);
+          process.stdout.write(respStr + "\n");
         }
       } catch (e: any) {
         process.stderr.write(`Parse error: ${e.message}\n`);
